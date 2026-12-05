@@ -1,0 +1,510 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Riverline — AoE2 Mockup</title>
+<style>
+  html,body{margin:0;background:#1c1a14;color:#d8cfa8;font:14px/1.4 ui-monospace,monospace;}
+  .wrap{padding:24px;display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+  canvas{image-rendering:pixelated;display:block;border:1px solid #3a3528;background:#000}
+  .legend{max-width:340px}
+  h1{font-size:16px;margin:0 0 8px;letter-spacing:.1em;text-transform:uppercase;color:#e8d99a}
+  ul{padding-left:18px}
+  li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="c" width="640" height="640"></canvas>
+  <div class="legend">
+    <h1>10 × 10 mockup — proposed look</h1>
+    <ul>
+      <li>Olive-sage grass with 6 procedural variants + 1px depth edges.</li>
+      <li>Clustered dirt patches (~8%).</li>
+      <li>Trees: 2 tiles tall, three species (oak / pine / dead) in clusters.</li>
+      <li>Rocks: 3-stone outcrops with warm-gray + cream highlights.</li>
+      <li>River with teal gradient + sandy shoreline tiles.</li>
+      <li>Fog: navy-purple with radial falloff; explored-but-dim band on the left.</li>
+      <li>Units: drop shadows, distinct silhouettes (king crown, queen dress, swordsman/archer/spearman).</li>
+      <li>Global warm golden tint (8%) for "afternoon sunlight" feel.</li>
+    </ul>
+  </div>
+</div>
+<script>
+(() => {
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  const SZ = 64;            // cell size in px (mockup is 2x scaled for clarity)
+  const W = 10, H = 10;
+  // Deterministic PRNG so the mockup is identical every render.
+  const rand = (x,y,salt=0)=>{
+    const s = Math.sin(x*374.91 + y*113.27 + salt*9.13)*43758.5453;
+    return s - Math.floor(s);
+  };
+
+  // ---------- Tile classification (synthetic mini-map) ----------
+  // 0 grass, 1 dirt, 2 shore, 3 river
+  const map = [];
+  for(let y=0;y<H;y++){
+    const row=[];
+    for(let x=0;x<W;x++){
+      let t=0;
+      if(y===6) t=2;            // shoreline
+      else if(y>=7) t=3;        // river
+      // Clustered dirt
+      if(t===0){
+        const d = rand(x,y,7);
+        const cluster = (rand(Math.floor(x/2),Math.floor(y/2),9));
+        if(cluster>0.55 && d>0.55) t=1;
+      }
+      row.push(t);
+    }
+    map.push(row);
+  }
+
+  // ---------- Grass variants ----------
+  function drawGrass(px,py,x,y,base){
+    // Base fill + subtle blotches in 3-4 olive tones.
+    ctx.fillStyle = base;
+    ctx.fillRect(px,py,SZ,SZ);
+    const tones = ['#6f7e36','#8b9a4a','#9aa856','#5e6c2c'];
+    for(let i=0;i<6;i++){
+      const r = rand(x,y,20+i);
+      ctx.fillStyle = tones[(i+Math.floor(r*4))%4];
+      const bx = px + (rand(x,y,30+i)*SZ)|0;
+      const by = py + (rand(x,y,40+i)*SZ)|0;
+      ctx.globalAlpha = 0.25 + rand(x,y,50+i)*0.25;
+      ctx.fillRect(bx,by, 2 + (rand(x,y,60+i)*4|0), 2);
+    }
+    ctx.globalAlpha = 1;
+    // Variant detail per tile.
+    const variant = Math.floor(rand(x,y,1)*6); // 0..5
+    if(variant===1){ // tuft-left
+      ctx.fillStyle='#3e4d18';
+      ctx.fillRect(px+6, py+SZ-12, 2, 6);
+      ctx.fillRect(px+8, py+SZ-14, 2, 8);
+      ctx.fillStyle='#a9bb5d';
+      ctx.fillRect(px+8, py+SZ-15, 1, 2);
+    } else if(variant===2){ // tuft-right
+      ctx.fillStyle='#3e4d18';
+      ctx.fillRect(px+SZ-10, py+SZ-12, 2, 6);
+      ctx.fillRect(px+SZ-12, py+SZ-14, 2, 8);
+      ctx.fillStyle='#a9bb5d';
+      ctx.fillRect(px+SZ-12, py+SZ-15, 1, 2);
+    } else if(variant===3){ // small-flower
+      ctx.fillStyle='#d8c560';
+      ctx.fillRect(px+SZ/2, py+SZ/2-1, 2, 2);
+      ctx.fillStyle='#fff1b0';
+      ctx.fillRect(px+SZ/2, py+SZ/2-1, 1, 1);
+      ctx.fillStyle='#3e5a18';
+      ctx.fillRect(px+SZ/2+1, py+SZ/2+1, 1, 3);
+    } else if(variant===4){ // pebble scatter
+      ctx.fillStyle='#8a8270';
+      ctx.fillRect(px+10, py+SZ-14, 2, 2);
+      ctx.fillRect(px+SZ-14, py+SZ-10, 2, 2);
+      ctx.fillStyle='#cfc5a8';
+      ctx.fillRect(px+10, py+SZ-14, 1, 1);
+    } else if(variant===5){ // mini dirt patch
+      ctx.fillStyle='rgba(120,98,62,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(px+SZ/2, py+SZ/2+4, SZ*0.35, SZ*0.18, 0,0,Math.PI*2);
+      ctx.fill();
+    }
+    // 1px depth edges (bottom + right) — the "AoE2 block" feel.
+    ctx.fillStyle='rgba(0,0,0,0.22)';
+    ctx.fillRect(px, py+SZ-1, SZ, 1);
+    ctx.fillRect(px+SZ-1, py, 1, SZ);
+    ctx.fillStyle='rgba(255,255,255,0.06)';
+    ctx.fillRect(px, py, SZ, 1);
+  }
+
+  function drawDirt(px,py,x,y){
+    // Dustier tan-brown variant of grass.
+    ctx.fillStyle='#8a7048';
+    ctx.fillRect(px,py,SZ,SZ);
+    for(let i=0;i<8;i++){
+      const r = rand(x,y,80+i);
+      ctx.fillStyle = ['#7a623c','#9a8056','#5d4a2c','#a89368'][i%4];
+      ctx.globalAlpha = 0.35 + r*0.3;
+      const bx = px + (rand(x,y,90+i)*SZ)|0;
+      const by = py + (rand(x,y,100+i)*SZ)|0;
+      ctx.fillRect(bx,by, 2 + (rand(x,y,110+i)*4|0), 2);
+    }
+    ctx.globalAlpha = 1;
+    // Subtle pebbles.
+    if(rand(x,y,120)>0.5){
+      ctx.fillStyle='#8a8270';
+      ctx.fillRect(px+SZ/2-1, py+SZ/2, 2, 2);
+      ctx.fillStyle='#cfc5a8';
+      ctx.fillRect(px+SZ/2-1, py+SZ/2, 1, 1);
+    }
+    ctx.fillStyle='rgba(0,0,0,0.22)';
+    ctx.fillRect(px, py+SZ-1, SZ, 1);
+    ctx.fillRect(px+SZ-1, py, 1, SZ);
+  }
+
+  function drawShore(px,py){
+    // Sandy / muddy band.
+    const g = ctx.createLinearGradient(px, py, px, py+SZ);
+    g.addColorStop(0,'#a89368');
+    g.addColorStop(1,'#7d6a48');
+    ctx.fillStyle = g;
+    ctx.fillRect(px,py,SZ,SZ);
+    // Wet-edge gloss along the bottom (water side).
+    ctx.fillStyle = 'rgba(45,90,122,0.45)';
+    ctx.fillRect(px, py+SZ-3, SZ, 3);
+    // Pebbles.
+    ctx.fillStyle='#cfc5a8';
+    ctx.fillRect(px+8, py+10, 2, 2);
+    ctx.fillRect(px+SZ-14, py+18, 2, 2);
+    ctx.fillStyle='rgba(0,0,0,0.2)';
+    ctx.fillRect(px, py+SZ-1, SZ, 1);
+  }
+
+  function drawRiver(px,py,x,y){
+    // Teal gradient.
+    const g = ctx.createLinearGradient(px, py, px, py+SZ);
+    g.addColorStop(0,'#2d5a7a');
+    g.addColorStop(1,'#1e4060');
+    ctx.fillStyle = g;
+    ctx.fillRect(px,py,SZ,SZ);
+    // Subtle wave streaks (lighter teal).
+    ctx.fillStyle = 'rgba(160,210,230,0.18)';
+    const off = (x*7 + y*3) % SZ;
+    ctx.fillRect(px + off - 4, py + SZ*0.35, SZ*0.6, 1);
+    ctx.fillStyle = 'rgba(160,210,230,0.10)';
+    ctx.fillRect(px + (off+12)%SZ - 4, py + SZ*0.65, SZ*0.5, 1);
+  }
+
+  // Pass 1: terrain.
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      const t = map[y][x];
+      const px = x*SZ, py = y*SZ;
+      if(t===0) drawGrass(px,py,x,y,'#7a8a3f');
+      else if(t===1) drawDirt(px,py,x,y);
+      else if(t===2) drawShore(px,py);
+      else if(t===3) drawRiver(px,py,x,y);
+    }
+  }
+
+  // ---------- Trees (2 tiles tall) ----------
+  // List: {x, y (foot tile), kind: 'oak'|'pine'|'dead'}
+  const trees = [
+    {x:1,y:2,kind:'oak'},  {x:2,y:2,kind:'oak'},  {x:1,y:3,kind:'pine'},
+    {x:6,y:1,kind:'pine'}, {x:7,y:1,kind:'oak'},  {x:7,y:2,kind:'dead'},
+    {x:8,y:4,kind:'oak'},
+  ];
+  // Sort by y so lower trees draw on top of upper canopies.
+  trees.sort((a,b)=>a.y-b.y);
+  for(const t of trees){
+    const px = t.x*SZ, py = t.y*SZ;
+    // Soft elliptical shadow, offset bottom-right.
+    ctx.fillStyle='rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(px+SZ*0.55, py+SZ-4, SZ*0.45, SZ*0.16, 0,0,Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle='rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(px+SZ*0.6, py+SZ-3, SZ*0.6, SZ*0.22, 0,0,Math.PI*2);
+    ctx.fill();
+    // Trunk on the foot tile.
+    ctx.fillStyle='#4a2c17';
+    ctx.fillRect(px+SZ/2-3, py+SZ-22, 6, 18);
+    ctx.fillStyle='#2c1a0d';
+    ctx.fillRect(px+SZ/2-3, py+SZ-22, 2, 18);
+    ctx.fillStyle='#6a4022';
+    ctx.fillRect(px+SZ/2+1, py+SZ-22, 1, 18);
+    // Canopy on the tile above (and slightly into current).
+    const cx = px + SZ/2;
+    const canopyTop = py - SZ*0.6; // pokes into upper neighbor for depth
+    if(t.kind==='oak'){
+      // Big rounded clump.
+      ctx.fillStyle='#1f3010';
+      ctx.beginPath();
+      ctx.ellipse(cx+2, canopyTop + SZ*0.55, SZ*0.55, SZ*0.5, 0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#2f4a18';
+      ctx.beginPath();
+      ctx.ellipse(cx, canopyTop + SZ*0.5, SZ*0.5, SZ*0.45, 0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#3e6020';
+      ctx.beginPath();
+      ctx.ellipse(cx-3, canopyTop + SZ*0.42, SZ*0.4, SZ*0.36, 0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#557a2b';
+      ctx.beginPath();
+      ctx.ellipse(cx-6, canopyTop + SZ*0.34, SZ*0.18, SZ*0.16, 0,0,Math.PI*2);
+      ctx.fill();
+    } else if(t.kind==='pine'){
+      // Layered triangles.
+      const drawTri = (cy, w, h, fill)=>{
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy-h);
+        ctx.lineTo(cx-w, cy);
+        ctx.lineTo(cx+w, cy);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawTri(canopyTop+SZ*0.95, SZ*0.45, SZ*0.5, '#1d3010');
+      drawTri(canopyTop+SZ*0.7,  SZ*0.38, SZ*0.46, '#2a4a16');
+      drawTri(canopyTop+SZ*0.45, SZ*0.30, SZ*0.42, '#3a651c');
+      // Highlight blade.
+      ctx.fillStyle='rgba(180,220,120,0.7)';
+      ctx.fillRect(cx-1, canopyTop+SZ*0.22, 1, 4);
+    } else { // dead/autumn
+      ctx.fillStyle='#5a3818';
+      ctx.beginPath();
+      ctx.ellipse(cx+1, canopyTop+SZ*0.55, SZ*0.45, SZ*0.42, 0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#a8551c';
+      ctx.beginPath();
+      ctx.ellipse(cx-2, canopyTop+SZ*0.48, SZ*0.4, SZ*0.36, 0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#d68a2a';
+      ctx.beginPath();
+      ctx.ellipse(cx-5, canopyTop+SZ*0.4, SZ*0.22, SZ*0.18, 0,0,Math.PI*2);
+      ctx.fill();
+      // Bare branch sticking out.
+      ctx.strokeStyle='#3a2410';
+      ctx.lineWidth=1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, canopyTop+SZ*0.7);
+      ctx.lineTo(cx+10, canopyTop+SZ*0.45);
+      ctx.stroke();
+    }
+  }
+
+  // ---------- Rocks (outcrops) ----------
+  function drawRock(px,py){
+    // Shadow.
+    ctx.fillStyle='rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(px+SZ*0.55, py+SZ-4, SZ*0.42, SZ*0.14, 0,0,Math.PI*2);
+    ctx.fill();
+    // Three stones clustered.
+    const stones = [
+      {x:0.30,y:0.55,rx:0.22,ry:0.18},
+      {x:0.62,y:0.50,rx:0.28,ry:0.24},
+      {x:0.48,y:0.72,rx:0.20,ry:0.14},
+    ];
+    for(const s of stones){
+      const cx = px + s.x*SZ, cy = py + s.y*SZ;
+      // Body
+      ctx.fillStyle='#6b6157';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, s.rx*SZ, s.ry*SZ, 0,0,Math.PI*2);
+      ctx.fill();
+      // Bottom-right shadow.
+      ctx.fillStyle='#4a4239';
+      ctx.beginPath();
+      ctx.ellipse(cx+2, cy+2, s.rx*SZ*0.85, s.ry*SZ*0.7, 0,0,Math.PI*2);
+      ctx.fill();
+      // Top body again (smaller).
+      ctx.fillStyle='#7a7066';
+      ctx.beginPath();
+      ctx.ellipse(cx-1, cy-1, s.rx*SZ*0.85, s.ry*SZ*0.75, 0,0,Math.PI*2);
+      ctx.fill();
+      // Cream highlight top-left.
+      ctx.fillStyle='#d8cdb0';
+      ctx.beginPath();
+      ctx.ellipse(cx-s.rx*SZ*0.4, cy-s.ry*SZ*0.5, s.rx*SZ*0.35, s.ry*SZ*0.22, 0,0,Math.PI*2);
+      ctx.fill();
+    }
+  }
+  drawRock(4*SZ, 3*SZ);
+
+  // ---------- Fog of war demo (left column band) ----------
+  // Show: column 0 = full fog, column 1 = 80% dim, column 2 = 60% dim,
+  // and a "previously explored" band at column 9 (right edge) — desaturated + cool.
+  function paintFogColumn(col, intensity){
+    for(let y=0;y<H;y++){
+      ctx.fillStyle = `rgba(13,10,31,${intensity})`;
+      ctx.fillRect(col*SZ, y*SZ, SZ, SZ);
+    }
+  }
+  paintFogColumn(0, 0.95);
+  paintFogColumn(1, 0.80);
+  paintFogColumn(2, 0.55);
+  // "Previously-explored, not currently visible" — desaturate + cool overlay on rightmost column.
+  ctx.fillStyle = 'rgba(40,55,85,0.45)';
+  ctx.fillRect(9*SZ, 0, SZ, H*SZ);
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.fillRect(9*SZ, 0, SZ, H*SZ);
+
+  // ---------- Units ----------
+  // Helper: drop shadow under a unit at (cellX, cellY).
+  function shadow(cellX, cellY){
+    const px = cellX*SZ, py = cellY*SZ;
+    ctx.fillStyle='rgba(0,0,0,0.40)';
+    ctx.beginPath();
+    ctx.ellipse(px+SZ/2, py+SZ-6, SZ*0.36, SZ*0.12, 0,0,Math.PI*2);
+    ctx.fill();
+  }
+  function teamColors(team){
+    return team==='blue'
+      ? {body:'#3a7fc9', dark:'#22487a', light:'#7fb6e6', accent:'#1a2e4a'}
+      : {body:'#d04545', dark:'#7a2222', light:'#f08a8a', accent:'#4a1010'};
+  }
+
+  // King — gold crown, royal robe, taller.
+  function drawKing(cellX, cellY, team){
+    shadow(cellX,cellY);
+    const px=cellX*SZ, py=cellY*SZ;
+    const c = teamColors(team);
+    // Robe (wider base for regal silhouette)
+    ctx.fillStyle=c.dark;
+    ctx.beginPath();
+    ctx.moveTo(px+SZ*0.30, py+SZ-8);
+    ctx.lineTo(px+SZ*0.70, py+SZ-8);
+    ctx.lineTo(px+SZ*0.78, py+SZ*0.55);
+    ctx.lineTo(px+SZ*0.22, py+SZ*0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle=c.body;
+    ctx.fillRect(px+SZ*0.30, py+SZ*0.45, SZ*0.40, SZ*0.30);
+    // Cape highlight on shoulders.
+    ctx.fillStyle=c.light;
+    ctx.fillRect(px+SZ*0.30, py+SZ*0.45, SZ*0.40, 3);
+    // Head
+    ctx.fillStyle='#f0c89a';
+    ctx.fillRect(px+SZ*0.40, py+SZ*0.30, SZ*0.20, SZ*0.18);
+    // Beard
+    ctx.fillStyle='#5a3a20';
+    ctx.fillRect(px+SZ*0.42, py+SZ*0.42, SZ*0.16, 4);
+    // Gold crown
+    ctx.fillStyle='#d8a83a';
+    ctx.fillRect(px+SZ*0.36, py+SZ*0.27, SZ*0.28, 4);
+    // Crown spikes
+    ctx.fillRect(px+SZ*0.38, py+SZ*0.22, 3, 5);
+    ctx.fillRect(px+SZ*0.49, py+SZ*0.20, 3, 7);
+    ctx.fillRect(px+SZ*0.59, py+SZ*0.22, 3, 5);
+    // Crown gem
+    ctx.fillStyle='#c33';
+    ctx.fillRect(px+SZ*0.50, py+SZ*0.23, 2, 2);
+    // Crown highlight
+    ctx.fillStyle='#fff1b0';
+    ctx.fillRect(px+SZ*0.36, py+SZ*0.27, SZ*0.28, 1);
+  }
+
+  // Swordsman — broader shoulders, helmet, sword.
+  function drawSoldier(cellX, cellY, team){
+    shadow(cellX,cellY);
+    const px=cellX*SZ, py=cellY*SZ;
+    const c = teamColors(team);
+    // Tunic (broad shoulders)
+    ctx.fillStyle=c.body;
+    ctx.fillRect(px+SZ*0.28, py+SZ*0.45, SZ*0.44, SZ*0.30);
+    // Shading bottom
+    ctx.fillStyle=c.dark;
+    ctx.fillRect(px+SZ*0.28, py+SZ*0.65, SZ*0.44, SZ*0.10);
+    // Shoulder highlights
+    ctx.fillStyle=c.light;
+    ctx.fillRect(px+SZ*0.28, py+SZ*0.45, SZ*0.44, 2);
+    // Legs
+    ctx.fillStyle='#5a4a30';
+    ctx.fillRect(px+SZ*0.38, py+SZ*0.75, SZ*0.10, SZ*0.15);
+    ctx.fillRect(px+SZ*0.52, py+SZ*0.75, SZ*0.10, SZ*0.15);
+    // Head
+    ctx.fillStyle='#f0c89a';
+    ctx.fillRect(px+SZ*0.40, py+SZ*0.32, SZ*0.20, SZ*0.16);
+    // Helmet (steel)
+    ctx.fillStyle='#888';
+    ctx.fillRect(px+SZ*0.38, py+SZ*0.28, SZ*0.24, 5);
+    ctx.fillStyle='#bbb';
+    ctx.fillRect(px+SZ*0.38, py+SZ*0.28, SZ*0.24, 1);
+    // Helmet nose-guard
+    ctx.fillStyle='#666';
+    ctx.fillRect(px+SZ*0.49, py+SZ*0.32, 2, 4);
+    // Sword on right hip
+    ctx.fillStyle='#cdd';
+    ctx.fillRect(px+SZ*0.74, py+SZ*0.50, 2, SZ*0.22);
+    ctx.fillStyle='#7a4a20';
+    ctx.fillRect(px+SZ*0.73, py+SZ*0.48, 4, 3);
+  }
+
+  // Archer — slimmer, bow visible.
+  function drawArcher(cellX, cellY, team){
+    shadow(cellX,cellY);
+    const px=cellX*SZ, py=cellY*SZ;
+    const c = teamColors(team);
+    // Slimmer tunic
+    ctx.fillStyle=c.body;
+    ctx.fillRect(px+SZ*0.36, py+SZ*0.45, SZ*0.28, SZ*0.30);
+    ctx.fillStyle=c.dark;
+    ctx.fillRect(px+SZ*0.36, py+SZ*0.65, SZ*0.28, SZ*0.10);
+    ctx.fillStyle=c.light;
+    ctx.fillRect(px+SZ*0.36, py+SZ*0.45, SZ*0.28, 2);
+    // Hood
+    ctx.fillStyle=c.dark;
+    ctx.fillRect(px+SZ*0.38, py+SZ*0.28, SZ*0.24, 7);
+    // Face
+    ctx.fillStyle='#f0c89a';
+    ctx.fillRect(px+SZ*0.42, py+SZ*0.34, SZ*0.16, SZ*0.12);
+    // Legs
+    ctx.fillStyle='#5a4a30';
+    ctx.fillRect(px+SZ*0.40, py+SZ*0.75, SZ*0.08, SZ*0.15);
+    ctx.fillRect(px+SZ*0.52, py+SZ*0.75, SZ*0.08, SZ*0.15);
+    // Bow (curved arc on the left side)
+    ctx.strokeStyle='#7a4a20';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.arc(px+SZ*0.30, py+SZ*0.55, SZ*0.20, -Math.PI*0.6, Math.PI*0.6);
+    ctx.stroke();
+    // Bowstring
+    ctx.strokeStyle='#e8e0c0';
+    ctx.lineWidth=1;
+    ctx.beginPath();
+    ctx.moveTo(px+SZ*0.30, py+SZ*0.55 - SZ*0.20);
+    ctx.lineTo(px+SZ*0.30, py+SZ*0.55 + SZ*0.20);
+    ctx.stroke();
+    // Quiver on back
+    ctx.fillStyle='#5a3a20';
+    ctx.fillRect(px+SZ*0.62, py+SZ*0.42, 4, SZ*0.20);
+    ctx.fillStyle='#d8c560';
+    ctx.fillRect(px+SZ*0.63, py+SZ*0.40, 1, 3);
+    ctx.fillRect(px+SZ*0.65, py+SZ*0.40, 1, 3);
+  }
+
+  // Place units on visible (non-fog, non-water) cells.
+  drawKing(5, 4, 'blue');
+  drawSoldier(6, 4, 'blue');
+  drawArcher(4, 4, 'red');
+
+  // ---------- Lighting pass ----------
+  // Subtle warm golden tint across the whole map for "afternoon sunlight".
+  ctx.globalCompositeOperation='multiply';
+  ctx.fillStyle='rgba(255,244,214,0.18)';
+  ctx.fillRect(0,0, W*SZ, H*SZ);
+  ctx.globalCompositeOperation='source-over';
+
+  // Fog stays cool — re-cool the fog columns slightly to fight the gold tint.
+  ctx.fillStyle='rgba(13,10,31,0.20)';
+  ctx.fillRect(0,0, 3*SZ, H*SZ);
+
+  // Vignette (very mild) so the eye lands in the middle.
+  const vg = ctx.createRadialGradient(W*SZ/2, H*SZ/2, SZ*2, W*SZ/2, H*SZ/2, W*SZ*0.7);
+  vg.addColorStop(0,'rgba(0,0,0,0)');
+  vg.addColorStop(1,'rgba(0,0,0,0.25)');
+  ctx.fillStyle=vg;
+  ctx.fillRect(0,0,W*SZ,H*SZ);
+
+  // ---------- Labels (overlay) ----------
+  ctx.font='12px ui-monospace,monospace';
+  ctx.fillStyle='rgba(255,255,255,0.75)';
+  ctx.fillText('FOG', 6, 14);
+  ctx.fillText('DIM', 6 + SZ, 14);
+  ctx.fillText('FADE', 6 + 2*SZ, 14);
+  ctx.fillStyle='rgba(255,255,255,0.85)';
+  ctx.fillText('archer', 4*SZ + 4, 4*SZ + 12);
+  ctx.fillText('king',   5*SZ + 8, 4*SZ + 12);
+  ctx.fillText('sword',  6*SZ + 4, 4*SZ + 12);
+  ctx.fillText('rocks',  4*SZ + 6, 3*SZ + 14);
+  ctx.fillText('shore',  6, 6*SZ + 14);
+  ctx.fillText('river',  6, 7*SZ + 14);
+  ctx.fillText('explored→dim', 9*SZ - 92, 14);
+})();
+</script>
+</body>
+</html>
